@@ -102,5 +102,5 @@ optimum-cli export onnx --model BAAI/bge-small-zh-v1.5 ./models/bge-small-zh-v1.
 ## 7. 本项目原创部分
 
 `plugin-ext/`、`embed/`、`install.sh`、`docs/`、`README.md`、`patches/` 均为原创，
-以 MIT 授权，版权归 Copyright (c) 2026 QM。`config/cordis.patch.yml.example` 中的
+以 MIT 授权，版权归 Copyright (c) 2026 QiongMing53。`config/cordis.patch.yml.example` 中的
 人设文本（`personaPrefix`）同为原创，不含任何第三方人设卡内容。
