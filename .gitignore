@@ -1,0 +1,26 @@
+# 依赖与虚拟环境（setup.sh 生成）
+venv/
+__pycache__/
+*.pyc
+
+# 模型权重：110MB+，用 embed/setup.sh 下载，不进仓库
+embed/models/
+
+# 向量索引：62MB 二进制，用 embed/build_index.py 生成，不进仓库
+embed/index/
+
+# 运行时产物
+embed/embed.pid
+embed/logs/
+
+# ── 密钥：任何情况下都不要提交 ──────────────────────────────
+# dsh 的 QQ 凭据文件（appId/appSecret 明文就在这里）
+cordis.patch.yml
+cordis.yml
+.credentials.yaml
+*.env
+.env
+*.bak
+
+# install.sh 的备份目录（本地产物，不进仓库）
+.install-backup/

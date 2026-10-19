@@ -1,0 +1,291 @@
+diff -ruN a/dist/config.js b/dist/config.js
+--- a/dist/config.js	1985-10-26 16:15:00.000000000 +0800
++++ b/dist/config.js	2026-10-19 19:17:37.535125369 +0800
+@@ -17,10 +17,19 @@
+     preset: Schema.string().description('Agent preset id'),
+     cwd: Schema.string().description('Agent working directory'),
+     requireMention: Schema.boolean().default(true).description('群聊是否需要@bot触发'),
++    // [LOCAL PATCH 2026-10-19] 群聊非@消息的抽样回话概率（0–1，1=每条都回；@ 的消息永远回）
++    groupSampleRate: Schema.number().default(1).description('群聊未@机器人时的回话概率（0–1），1=每条都回'),
++    // [LOCAL PATCH 2026-10-19] 非@群消息命中这些关键词时跳过抽样，直接送 AI（如「肥鱼」「白饭」）
++    groupKeywordBypass: Schema.array(Schema.string()).default([]).description('非@群消息命中即跳过抽样、直接送 AI 的关键词列表'),
+     groupPrompt: Schema.string().description('群聊额外system prompt'),
+     directPrompt: Schema.string().description('私聊额外system prompt'),
+     textChunkLimit: Schema.number().default(4500).description('单条消息最大字符数'),
+     streaming: Schema.boolean().default(true).description('是否启用流式输出（群聊始终不启用）'),
++    // [LOCAL PATCH 2026-10-19 v2] 拆气泡：模型用 `|||` 标记断点，插件按标记发送
++    bubbleSplit: Schema.boolean().default(false).description('是否启用按 ||| 标记的多条发送'),
++    bubbleMax: Schema.number().default(4).description('最多拆成几条（2–5；每条入站消息被动回复上限 5 次）'),
++    bubbleDelayMs: Schema.number().default(250).description('两条之间的基础延迟(ms)'),
++    bubblePerCharMs: Schema.number().default(70).description('按字数追加的打字延迟(ms/字)，封顶 2500ms'),
+     sessionIdleTimeout: Schema.number().default(30 * 60 * 1000).description('会话闲置超时(ms)'),
+     maxQueue: Schema.number().default(20).description('并发队列最大长度'),
+     processingTimeoutMs: Schema.number().default(30 * 60 * 1000).description('处理超时(ms)，超时中断当前 LLM 调用'),
+diff -ruN a/dist/gateway/middleware-setup.js b/dist/gateway/middleware-setup.js
+--- a/dist/gateway/middleware-setup.js	1985-10-26 16:15:00.000000000 +0800
++++ b/dist/gateway/middleware-setup.js	2026-10-19 19:17:37.537125385 +0800
+@@ -3,11 +3,15 @@
+ import { attachmentProcessor } from "../middleware/attachment.js";
+ import { questionAnswer } from "../middleware/question-answer.js";
+ import { getHistoryStore, historyGroupKey } from "../features/history-store.js";
++// [LOCAL PATCH 2026-10-19] 关键词旁路（见 local/keyword-bypass.js）
++import { matchedKeyword } from "../local/keyword-bypass.js";
+ export function setupMiddlewares(bot, config, manager, logger) {
+     // 1. 错误兜底（最外层洋葱皮）
+     bot.use(errorHandler());
+     // 2. 消息过滤：bot 回声 + 消息去重
+-    bot.use(messageFilter({ skipSelfEcho: false }));
++    // [LOCAL PATCH 2026-10-18] 全量消息模式下必须开启：原版 skipSelfEcho:false 会让
++    // 机器人把自己（以及其它 bot）的发言当用户消息，requireMention:false 时形成无限自问自答。
++    bot.use(messageFilter({ skipSelfEcho: true }));
+     // 3. 访问控制（白名单/开放/禁用）
+     bot.use(accessPolicy({
+         c2c: {
+@@ -57,6 +61,30 @@
+     bot.use(slash.middleware);
+     // 8.5. 待答问题截获（在 concurrencyGuard 之前，答案消息不排队直接作答）
+     bot.use(questionAnswer(manager));
++    // 8.7. [LOCAL PATCH 2026-10-19] 群聊非@消息抽样放行（全量接收 + 倍率）
++    //   位置说明：在 historyBuffer 之后（没抽中的消息照样进群历史，AI 能看到上下文）、
++    //   在 mentionGate 之后（直接用 ctx.state.mention.wasMentioned 判断 @）、
++    //   在 slashCommand / questionAnswer 之后（命令与机器人提问的回答不会被抽掉）、
++    //   在 concurrencyGuard 之前（没抽中的消息不进并发队列）。
++    //   私聊不受影响；@ 机器人必回。
++    bot.use(async (ctx, next) => {
++        const msg = ctx.message;
++        if (msg.kind !== 'group')
++            return next();
++        if (ctx.state.mention?.wasMentioned === true)
++            return next();
++        // [LOCAL PATCH 2026-10-19] 命中预设关键词（如「肥鱼」「白饭」）就跳过抽样，直接送 AI：
++        // 被点名的消息不能靠 5% 概率接住。词表来自 config.groupKeywordBypass。
++        const hit = matchedKeyword(msg.content, config.groupKeywordBypass);
++        if (hit) {
++            logger?.info?.(`sample-gate:keyword-bypass(${hit})`);
++            return next();
++        }
++        const rate = Math.max(0, Math.min(1, Number(config.groupSampleRate ?? 1)));
++        if (rate >= 1 || (rate > 0 && Math.random() < rate))
++            return next();
++        ctx.stop('sample-gate:not-selected');
++    });
+     // 9. 并发串行 + 消息合并（同 peer 排队，避免 session 冲突）
+     bot.use(concurrencyGuard({
+         strategy: 'merge',
+diff -ruN a/dist/index.js b/dist/index.js
+--- a/dist/index.js	1985-10-26 16:15:00.000000000 +0800
++++ b/dist/index.js	2026-10-19 19:17:37.538125393 +0800
+@@ -56,6 +56,17 @@
+     // 已绑定：注册常驻路由（状态回显 + 手动编辑/更换凭据 + 配置编辑）
+     registerBoundCredentialRoutes(ctx, logger, appId, { ...config });
+     const resolvedConfig = { ...config, appId, appSecret };
++    // [LOCAL PATCH 2026-10-19] 随本 profile 启停本地 embedding 服务（~/embed，只监听回环）。
++    // fail-open：加载/启动失败只记一条 warning，绝不阻断网关启动。
++    try {
++        const { startEmbedService } = await import('./local/embed-launcher.js');
++        const stopEmbed = startEmbedService(logger);
++        if (typeof stopEmbed === 'function')
++            ctx.on('dispose', stopEmbed);
++    }
++    catch (err) {
++        logger.warn(`[embed] 启动器加载失败（忽略）：${err instanceof Error ? err.message : String(err)}`);
++    }
+     await bootstrapGateway(ctx, agents, resolvedConfig, logger);
+ }
+ //# sourceMappingURL=index.js.map
+\ No newline at end of file
+diff -ruN a/dist/transport/inbound.js b/dist/transport/inbound.js
+--- a/dist/transport/inbound.js	1985-10-26 16:15:00.000000000 +0800
++++ b/dist/transport/inbound.js	2026-10-19 19:17:37.539125402 +0800
+@@ -1,6 +1,8 @@
+ import { createUserMessage } from '@deepseek-ai/dsh-llm';
+ import { classifyContentType, isVoiceContentType, } from "./attachment.js";
+ import { clearGroupHistory } from "../features/history-store.js";
++// [LOCAL PATCH 2026-10-19] 词库语气参考注入（语义检索，fail-open）
++import { withThesaurusHint } from "../local/thesaurus-hint.js";
+ // ── 主处理函数 ──
+ /**
+  * 处理 QQ 入站消息（已经过 SDK 中间件链）
+@@ -17,7 +19,7 @@
+         msgId: msg.messageId,
+     };
+     // ── 组装 agentBody（下载结果经 mwState.downloadedFiles 提供） ──
+-    const agentBody = assembleAgentBody(msg, mwState, scope, logger);
++    const agentBody = await assembleAgentBody(msg, mwState, scope, logger);
+     if (!agentBody)
+         return;
+     logger.info(`Processing: scope=${scope} peerId=${peerId} body="${agentBody.slice(0, 200)}"`);
+@@ -63,7 +65,7 @@
+ /**
+  * 组装 agentBody — AI 实际看到的完整上下文
+  */
+-function assembleAgentBody(msg, state, scope, logger) {
++async function assembleAgentBody(msg, state, scope, logger) {
+     const isGroup = scope === 'group';
+     const wasMentioned = state.mention?.wasMentioned ?? false;
+     const userContent = buildUserContent(msg, state, logger);
+@@ -74,7 +76,8 @@
+     const dynamicCtx = buildDynamicCtx(msg, state);
+     const base = dynamicCtx ? `${dynamicCtx}${userMessage}` : userMessage;
+     const agentBody = buildAgentBody(base, state.history, isGroup, wasMentioned);
+-    return agentBody;
++    // [LOCAL PATCH 2026-10-19] 命中词库就拼一段「语气参考」（服务不可用/无命中 → 原样返回）
++    return withThesaurusHint(agentBody, userContent, logger);
+ }
+ /**
+  * 判断消息是否为空：无文本/语音/附件，且非群聊 @。
+@@ -122,6 +125,20 @@
+     return `[Quoted message begins]\n${quoteText}\n[Quoted message ends]\n[Current message]\n`;
+ }
+ /**
++ * [LOCAL PATCH 2026-10-19] 去掉文本里的 openid 痕迹。
++ * 起因：群聊标签与群历史行原本是 `[昵称 (32位openid)]`，QQ 的消息正文里还可能带 `<@32位openid>` 提令牌。
++ * 聊天 bot 不需要身份识别（跑团 bot 才需要，见 ~/QQbot/BOT-CHANGELOG.md 第 7 条），所以三处一起清掉。
++ * 只删 id，不动别人的昵称与正文其余内容。
++ */
++function stripOpenIds(text) {
++    return String(text ?? '')
++        .replace(/<@!?[0-9A-Za-z]+>/g, ' ')
++        .replace(/\b[0-9A-Fa-f]{32}\b/g, '')
++        .replace(/<\s*>/g, ' ')
++        .replace(/[ \t]{2,}/g, ' ')
++        .trim();
++}
++/**
+  * Layer 3: 带发送者标签的用户消息
+  */
+ function buildUserMessage(userContent, quotePart, senderId, senderName, isGroup, wasMentioned) {
+@@ -129,9 +146,10 @@
+         return `${quotePart}${userContent}`;
+     }
+     const mentionTag = wasMentioned ? ' (@you)' : '';
+-    const displayName = senderName ?? shortSenderId(senderId);
+-    const senderTag = `[${displayName} (${senderId})]`;
+-    return `${quotePart}${senderTag} ${userContent}${mentionTag}`;
++    // [LOCAL PATCH 2026-10-19] 只留昵称，不拼 openid；昵称缺失时给个中性称呼（原先退回 openid 前 8 位，那也算 id 痕迹）
++    const displayName = senderName ?? '群友';
++    const senderTag = `[${displayName}]`;
++    return `${stripOpenIds(quotePart)}${senderTag} ${stripOpenIds(userContent)}${mentionTag}`;
+ }
+ /**
+  * Layer 4: 媒体元数据上下文（图片/视频/文件本地路径 + 语音 ASR + 引用附件）
+@@ -206,12 +224,18 @@
+  * Layer 5: 最终 agentBody 拼合
+  */
+ function buildAgentBody(base, history, isGroup, wasMentioned) {
+-    if (!isGroup || !wasMentioned || !history || history.length === 0) {
++    // [LOCAL PATCH 2026-10-19] 原版是 `!isGroup || !wasMentioned || !history...`，
++    // 即只有被 @ 的群消息才拼群历史；这里去掉 `!wasMentioned`，让"被抽样放行的非@群消息"
++    // 也带上同一段 [Chat history]，否则它只能看到当前这一条，接不上群里的话题。
++    // `wasMentioned` 形参保留不动（调用方签名不变）。
++    void wasMentioned;
++    if (!isGroup || !history || history.length === 0) {
+         return base;
+     }
+     const historyLines = history.map(h => {
+-        const name = h.senderName ?? shortSenderId(h.senderId);
+-        return `[${name} (${h.senderId})] ${h.content}`;
++        // [LOCAL PATCH 2026-10-19] 历史行同样只留昵称，不拼 openid
++        const name = h.senderName ?? '群友';
++        return `[${name}] ${stripOpenIds(h.content)}`;
+     });
+     return [
+         '[Chat history begins]',
+diff -ruN a/dist/transport/outbound.js b/dist/transport/outbound.js
+--- a/dist/transport/outbound.js	1985-10-26 16:15:00.000000000 +0800
++++ b/dist/transport/outbound.js	2026-10-19 19:17:37.541125418 +0800
+@@ -5,6 +5,44 @@
+ /** 不展示给用户的轮次错误码（底层传输/网络错误，对用户无意义，且常被重试兜住） */
+ const SILENT_TURN_ERROR_CODES = new Set(['STREAM_CLOSED']);
+ /**
++ * [LOCAL PATCH 2026-10-19] 去掉 emoji / 表情符号。
++ * 覆盖：Extended_Pictographic（绝大多数表情）、区域指示符（旗帜）、
++ * 变体选择符 FE0E/FE0F、零宽连接符 200D、键帽 20E3、标签字符 E0020–E007F。
++ * 提示词已经禁了，但模型把 🐟 当签名，压不住——出站前统一删。
++ */
++const EMOJI_RE = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu;
++function stripEmoji(text) {
++    const out = text
++        .replace(EMOJI_RE, '')
++        .replace(/[ \t]{2,}/g, ' ')
++        .replace(/[ \t]+\n/g, '\n')
++        .replace(/\n{3,}/g, '\n\n')
++        .trim();
++    // 整条都是表情时保留原文，避免发出空消息
++    return out.length > 0 ? out : text;
++}
++/**
++ * [LOCAL PATCH 2026-10-19 v2] 拆气泡：由**模型自己**决定在哪里断。
++ * 模型在两条消息之间写 `|||`（人设里告诉它"对方看不到这个符号"），
++ * 这里按它切、去掉符号、按顺序发。没有 `|||` 就整条发，不再机械按标点切。
++ * 含代码块不拆；超过 bubbleMax 时把多出来的并进最后一条。
++ */
++function splitIntoBubbles(text, config) {
++    const max = Math.max(2, Math.min(5, Math.floor(config.bubbleMax ?? 4)));
++    const trimmed = text.trim();
++    if (!trimmed)
++        return [];
++    if (trimmed.includes('```'))
++        return [trimmed];
++    const parts = trimmed.split(/\s*\|\|\|\s*/u).map((s) => s.trim()).filter(Boolean);
++    if (parts.length <= 1)
++        return [trimmed];
++    const out = parts.slice(0, max);
++    if (parts.length > max)
++        out[max - 1] = parts.slice(max - 1).join('');
++    return out;
++}
++/**
+  * 出站路由器：持有会话级状态，按事件类型分发到处理器
+  */
+ class OutboundRouter {
+@@ -50,6 +88,10 @@
+     }
+     /** 流式文本增量：累积到会话 buffer */
+     onChunk(sessionId, record, event) {
++        // [LOCAL PATCH 2026-10-19] 非流式路径不需要缓冲：跳过，让 onMessage 用完整文本走 send()，
++        // 否则缓冲会在 flush 时把整段发出去，绕开气泡拆分。流式与气泡互斥（本 profile 已关流式）。
++        if (!this.shouldStream(record))
++            return;
+         let buffer = this.buffers.get(sessionId);
+         if (buffer === undefined) {
+             buffer = new OutboundBuffer(record, this.bot, this.config.textChunkLimit, this.logger, this.shouldStream(record));
+@@ -119,14 +161,36 @@
+     }
+     /** 统一发送：切分 + 逐 chunk 发送 + 错误记录 */
+     async send(record, text, tag) {
+-        const chunks = chunkMarkdownText(text, this.config.textChunkLimit);
+-        for (const chunk of chunks) {
++        // [LOCAL PATCH 2026-10-19] 确定性去 emoji：提示词压不住（模型把 🐟 当签名），出站前统一删掉
++        const cleaned = tag === 'sendMarkdown' ? stripEmoji(text) : text;
++        let chunks = chunkMarkdownText(cleaned, this.config.textChunkLimit);
++        let bubbled = false;
++        // [LOCAL PATCH 2026-10-19] 正常回复按句拆成 2..N 条气泡；工具结果/错误提示不拆
++        if (tag === 'sendMarkdown' && this.config.bubbleSplit && cleaned.length <= this.config.textChunkLimit) {
++            const bubbles = splitIntoBubbles(cleaned, this.config);
++            if (bubbles.length > 1) {
++                chunks = bubbles;
++                bubbled = true;
++            }
++        }
++        for (let i = 0; i < chunks.length; i += 1) {
++            const chunk = chunks[i];
+             try {
+                 await this.bot.sendMarkdown(record.replyTarget, chunk);
+             }
+             catch (err) {
+                 this.logger.error(`im-qqbot: ${tag} failed: ${err instanceof Error ? err.message : String(err)}`);
+             }
++            if (bubbled && i < chunks.length - 1) {
++                // [LOCAL PATCH v2] 按"下一条的长度"估打字时间：基础延迟 + 每字若干 ms，封顶 2.5s
++                const next = chunks[i + 1] ?? '';
++                const base = Math.max(0, this.config.bubbleDelayMs ?? 250);
++                const perChar = Math.max(0, this.config.bubblePerCharMs ?? 70);
++                const capped = Math.min(base + next.length * perChar, 2500);
++                const delay = Math.round(capped * (0.85 + Math.random() * 0.3));
++                if (delay > 0)
++                    await new Promise((resolve) => setTimeout(resolve, delay));
++            }
+         }
+     }
+ }

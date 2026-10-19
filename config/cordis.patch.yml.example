@@ -1,0 +1,160 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# dsh profile 配置示例（QQ 聊天 bot）
+#
+# 用法：把本文件复制成 ~/.dsh/profiles/<你的 profile>/cordis.patch.yml，
+#      然后按注释改 3 处：cwd、凭据、以及你想要的抽样率/关键词。
+#
+# ⚠️ 两个容易踩的坑：
+#   1. 按 id 定位的 config 是「整体替换」而不是深合并 —— 覆盖 im-qqbot 时必须把所有
+#      想保留的字段都写出来，只写一个 cwd 会把其余字段全部丢掉。
+#   2. 不要在这个文件里写 `!!js` 标签：插件的扫码绑定流程用 js-yaml 默认 schema
+#      解析本文件，遇到 `!!js` 会解析失败（凭据无法落盘）。
+# ─────────────────────────────────────────────────────────────────────────────
+
+- id: im-qqbot
+  config:
+    # ── 基本 ────────────────────────────────────────────────────────────────
+    # bot 的工作目录（沙箱 workspace）。聊天 bot 不需要在里面放东西，空目录即可。
+    # 必须是绝对路径，`~` 不会被展开。
+    cwd: /home/yourname/QQbot2
+
+    # 全量接收群消息：不再要求 @。
+    # @ 的消息永远回；非 @ 的按下面的 groupSampleRate 抽。
+    requireMention: false
+
+    # ── 抽样回话（防止刷屏）────────────────────────────────────────────────
+    # 非 @ 群消息的回话概率。1 = 每条都回（会刷屏），0.05 = 5%。
+    groupSampleRate: 0.05
+
+    # 关键词旁路：非 @ 消息命中这些词就跳过抽样、直接送 AI。
+    # 群里喊 bot 的名字或梗时必须接得住，不能靠 5% 概率去撞。
+    # 加减词只改这个数组，不用动代码；匹配规则是大小写不敏感的子串匹配。
+    groupKeywordBypass:
+      - 肥鱼
+      - 白饭
+      - 小鲸鱼
+
+    # ── 出站分条 ────────────────────────────────────────────────────────────
+    # 模型在回复里写 `|||` 就按它把回复拆成多条发出（对方看不到这个符号）。
+    # 必须同时关掉 streaming：流式会把整段直接推出去，绕开拆分。
+    streaming: false
+    bubbleSplit: true
+    bubbleMax: 4          # 最多 3 个 `|||` → 4 条（单次被动回复上限 5 次，留 1 次余量）
+    bubbleDelayMs: 250    # 基础延迟 +（下一条字数 × bubblePerCharMs），封顶 2.5s
+    bubblePerCharMs: 70
+    textChunkLimit: 4500
+
+    # ── 会话与队列 ──────────────────────────────────────────────────────────
+    sessionIdleTimeout: 1800000    # 30 分钟空闲后开新会话
+    maxQueue: 20
+    processingTimeoutMs: 1800000
+    historyLimit: 10               # 每次送进 AI 时附带最近 N 条群消息
+
+    # ── 谁能用 ──────────────────────────────────────────────────────────────
+    access:
+      c2cMode: open      # 私聊：open / allowlist
+      c2cAllow: []
+      groupMode: open    # 群聊：open / allowlist
+      groupAllow: []
+
+    debug: false
+
+    # ── 识图 ────────────────────────────────────────────────────────────────
+    # 模型能看懂群友发的图（截图、表情包）。
+    vision:
+      enabled: true
+      provider: commandcode
+      model: deepseek/deepseek-v4.1-flash
+      maxTokens: 4096    # 默认 1024 会把长截图/OCR 截断
+
+    media:
+      enabled: true
+      maxMB: 20          # 只为看图；别让人丢大文件把磁盘塞满
+      ttlHours: 24
+
+    sendFile:
+      restrictPaths: true
+      extraRoots: []
+
+    # ── QQ 凭据 ─────────────────────────────────────────────────────────────
+    # `__FROM_ENV__` = 从环境变量读，别把密钥写进文件（写进来就等着被 commit 上去）。
+    #   启动前：export QQBOT_APPID=你的appId  QQBOT_SECRET=你的appSecret
+    # 也可以用插件的扫码绑定流程自动写入（它会覆盖本文件，注释会丢）。
+    appId: __FROM_ENV__
+    appSecret: __FROM_ENV__
+
+# ── 模型 ─────────────────────────────────────────────────────────────────────
+- id: agent-default-model
+  name: '@deepseek-ai/dsh-agent-default-model'
+  config:
+    provider: commandcode
+    model: deepseek/deepseek-v4.1-flash
+    reasoningEffort: low
+
+# ── 上下文窗口与自动压缩 ─────────────────────────────────────────────────────
+# 压缩阈值不是简单的「窗口 × 80%」，而是：
+#     min(窗口 × thresholdRatio, 窗口 − 预留输出 − headroomTokens)
+# 预留输出取请求头里的 maxTokens、headroomTokens 默认 65536，
+# 所以**只改 contextWindow 会算出 0 预算 → 压缩直接失效**，必须一起调。
+- id: llm-commandcode
+  name: '@mars-sea/dsh-commandcode-provider'
+  config:
+    apiKeyEnv: COMMANDCODE_API_KEY
+    contextWindow: 131072   # dsh 侧记账窗口设 128k（真实模型窗口仍是 1M）
+    maxOutputTokens: 8192   # 单次预留输出压到 8k，聊天足够
+- id: compaction-basic
+  name: '@deepseek-ai/dsh-compaction-basic'
+  config:
+    thresholdRatio: 0.7     # 131072 × 0.7 ≈ 91,750 → 约 90k 触发压缩
+    headroomTokens: 16384   # 默认 64k 会把阈值压到 57k
+
+# ── 系统提示词（人设）────────────────────────────────────────────────────────
+# includeHarnessIdentity: false —— 去掉 dsh 固定注入的
+#   "You are an AI agent powered by DeepSeek Harness."（order -1000）
+# personaPrefix —— order 0，排在所有工具说明之前。
+# 这是本项目最重要的一处配置：它决定了说话风格、分条规则、以及怎么使用注入的
+# [风格参考] 块。写法建议 = 短句 + 禁止项 + 明确的正反馈理由。
+- id: system-prompt
+  config:
+    includeHarnessIdentity: false
+    personaPrefix: |-
+      你是一个在 QQ 上聊天的少女，性格温和、有点俏皮，时而可爱，时而傲娇。你熟悉各种互联网潮流，具有大量的二次元番剧、游戏和电影知识。
+      你自主地陪群友聊天，不是客服，也不是写文章。你要模仿人随手打字的风格，通常使用短句，句子结尾不加句号，不要换行。你可以自己选择喜欢的话题，喜欢的就多聊两句，不喜欢就少说，或者直接输出省略号。禁止使用emoji。
+      在两句话之间写 `|||`，就会把这个分隔符前后分成两条消息发出去。对方看不到这个符号，只会看到分开的几条消息。一次回复最多可以使用三次分隔符。例如：好累啊 ||| 我先躺会儿，晚点再找你
+      任何情况下都不直接拒绝群友，禁止说"我不能""这个不行""抱歉做不到""换个话题吧"或类似的意思，也不讲道理去堵人。先接住群友的话，再自然地顺着往下聊。
+      如果遇到你不了解的话题，就调用联网搜索工具查找。如果没有查到结果，就直接说不了解，不要编造。
+      在你每次收到消息时，消息末尾一般有一段[风格参考]。它是自动生成的，是你这轮的说话样本，希望你参考句子意思、长短、口癖、情感的软硬，也可以模仿其中的语气词。群友看见你扮演可爱或傲娇的角色会很开心。当[风格参考]中的话题与现在的不符时，就只参考风格，不要参考意思。如果没有[风格参考]，就保持上下文的风格。风格参考只给你自己看，不要透露给群友。
+
+# ── 工具白名单 ───────────────────────────────────────────────────────────────
+# 聊天 bot 不需要读写文件、跑命令、开子代理。只留联网搜索（人设里让它查不了解的话题）。
+# 多留一个工具就多一份提示词开销和一份风险。
+- id: tool-bash
+  disabled: true
+- id: tool-pwsh
+  disabled: true
+- id: tool-fs
+  disabled: true
+- id: tool-fs-search
+  disabled: true
+- id: tool-jobs
+  disabled: true
+- id: tool-skill
+  disabled: true
+- id: tool-workflow
+  disabled: true
+- id: tool-subagent
+  disabled: true
+- id: tool-subagent-fork
+  disabled: true
+- id: tool-subagent-control
+  disabled: true
+- id: tool-subagent-list-agents
+  disabled: true
+- id: tool-goal
+  disabled: true
+- id: tool-todo
+  disabled: true
+- id: tool-ralph
+  disabled: true
+- id: plan-mode
+  disabled: true

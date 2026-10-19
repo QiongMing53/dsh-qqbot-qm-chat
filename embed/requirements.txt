@@ -1,0 +1,5 @@
+# 实测可用的版本组合（Linux x86-64 / Python 3.12，2026-10）
+# 更新的版本一般也能用；onnxruntime 换大版本时建议重跑 test_embed.py 自检
+onnxruntime==1.31.0
+tokenizers==0.23.3
+numpy==2.5.4
