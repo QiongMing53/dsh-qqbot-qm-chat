@@ -161,7 +161,7 @@ profile 的 `package.json` 里需要把插件写进 bundles：
 ### 2. 打补丁
 
 ```bash
-git clone https://github.com/<你的名字>/dsh-qqbot-qm-chat
+git clone https://github.com/QiongMing53/dsh-qqbot-qm-chat
 cd dsh-qqbot-qm-chat
 ./install.sh qqbot2          # 加 -n 只检查不改动
 ```
