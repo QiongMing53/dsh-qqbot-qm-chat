@@ -123,7 +123,7 @@ QQ 消息
 | 要求 | 说明 |
 |---|---|
 | dsh | `0.2.0-rc.2` 实测可用（`npm i -g @deepseek-ai/dsh`） |
-| `@tencent-connect/dsh-qqbot` | **必须 0.5.2**（补丁按这个版本生成） |
+| `@tencent-connect/dsh-qqbot` | **必须 0.5.5**（补丁按这个版本生成） |
 | 一个能用的模型 provider | 示例配置用 `@mars-sea/dsh-commandcode-provider`，换成你自己的也行 |
 | 一个 QQ 机器人 | 在 [QQ 开放平台](https://q.qq.com/) 建，拿到 appId / appSecret |
 | Node.js + git | 打补丁用 |
@@ -134,7 +134,7 @@ QQ 消息
 ```bash
 mkdir -p ~/.dsh/profiles/qqbot2
 cd ~/.dsh/profiles/qqbot2
-npm i @tencent-connect/dsh-qqbot@0.5.2 @mars-sea/dsh-commandcode-provider
+npm i @tencent-connect/dsh-qqbot@0.5.5 @mars-sea/dsh-commandcode-provider
 ```
 
 profile 的 `package.json` 里需要把插件写进 bundles：
@@ -143,7 +143,7 @@ profile 的 `package.json` 里需要把插件写进 bundles：
 {
   "private": true,
   "dependencies": {
-    "@tencent-connect/dsh-qqbot": "0.5.2",
+    "@tencent-connect/dsh-qqbot": "0.5.5",
     "@mars-sea/dsh-commandcode-provider": "0.14.2"
   },
   "dsh": {
@@ -239,8 +239,8 @@ dsh --profile qqbot2
 ├── install.sh                  安装器（核对版本 → 备份 → 铺模块 → 打补丁）
 ├── uninstall.sh                从备份回滚
 ├── patches/
-│   └── dsh-qqbot-0.5.2-dist.patch   对上游 5 个文件的修改（291 行）
-├── plugin-ext/                 3 个自写模块（安装时铺进 dist/local/）
+│   └── dsh-qqbot-0.5.5-lib.patch   对上游 5 个文件的修改（291 行）
+├── plugin-ext/                 3 个自写模块（安装时铺进 lib/local/）
 │   ├── embed-launcher.js       检索服务的随动启停
 │   ├── thesaurus-hint.js       风格参考注入
 │   └── keyword-bypass.js       关键词旁路
