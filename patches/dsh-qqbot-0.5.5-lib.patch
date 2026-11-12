@@ -1,4 +1,4 @@
---- a/lib/config.js	2026-11-12 12:47:41.546319826 +0800
+--- a/lib/config.js	2026-11-12 12:59:30.996089607 +0800
 +++ b/lib/config.js	2026-11-12 12:45:30.489254622 +0800
 @@ -17,10 +17,19 @@
      preset: Schema.string().description('Agent preset id'),
@@ -20,7 +20,7 @@
      sessionIdleTimeout: Schema.number().default(30 * 60 * 1000).description('会话闲置超时(ms)'),
      maxQueue: Schema.number().default(20).description('并发队列最大长度'),
      processingTimeoutMs: Schema.number().default(30 * 60 * 1000).description('处理超时(ms)，超时中断当前 LLM 调用'),
---- a/lib/gateway/middleware-setup.js	2026-11-12 12:47:41.541319785 +0800
+--- a/lib/gateway/middleware-setup.js	2026-11-12 12:59:30.995089599 +0800
 +++ b/lib/gateway/middleware-setup.js	2026-11-12 12:45:30.490254630 +0800
 @@ -3,11 +3,15 @@
  import { attachmentProcessor } from "../middleware/attachment.js";
@@ -70,7 +70,7 @@
      // 9. 并发串行 + 消息合并（同 peer 排队，避免 session 冲突）
      bot.use(concurrencyGuard({
          strategy: 'merge',
---- a/lib/index.js	2026-11-12 12:47:41.557319915 +0800
+--- a/lib/index.js	2026-11-12 12:59:30.997089615 +0800
 +++ b/lib/index.js	2026-11-12 12:45:30.490254630 +0800
 @@ -56,6 +56,17 @@
      // 已绑定：注册常驻路由（状态回显 + 手动编辑/更换凭据 + 配置编辑）
@@ -91,7 +91,7 @@
  }
  //# sourceMappingURL=index.js.map
 \ No newline at end of file
---- a/lib/transport/inbound.js	2026-11-12 12:47:41.481319297 +0800
+--- a/lib/transport/inbound.js	2026-11-12 12:59:30.991089567 +0800
 +++ b/lib/transport/inbound.js	2026-11-12 12:45:30.490254630 +0800
 @@ -1,6 +1,8 @@
  import { createUserMessage } from '@deepseek-ai/dsh-llm';
@@ -187,8 +187,8 @@
      });
      return [
          '[Chat history begins]',
---- a/lib/transport/outbound.js	2026-11-12 12:47:41.483319313 +0800
-+++ b/lib/transport/outbound.js	2026-11-12 12:45:59.366489330 +0800
+--- a/lib/transport/outbound.js	2026-11-12 12:59:30.991089567 +0800
++++ b/lib/transport/outbound.js	2026-11-12 12:59:00.194839078 +0800
 @@ -6,6 +6,44 @@
  /** 不展示给用户的轮次错误码（底层传输/网络错误，对用户无意义，且常被重试兜住） */
  const SILENT_TURN_ERROR_CODES = new Set(['STREAM_CLOSED']);
@@ -245,7 +245,19 @@
          this.appendChunk(sessionId, record, event.text);
      }
      /**
-@@ -207,14 +249,36 @@
+@@ -100,6 +142,11 @@
+     }
+     /** 获取或创建会话 buffer 并追加增量 */
+     appendChunk(sessionId, record, text) {
++        // [LOCAL PATCH 2026-11-12] 非流式路径不缓冲：0.5.5 新增的 routeStreamFrame 会无条件
++        // 调到这里，缓冲一旦有内容，onMessage 就走 buffer.flush()（直接 chunkMarkdownText +
++        // sendMarkdown），绕过 send() 里的气泡拆分与去 emoji。这里统一挡掉。
++        if (!this.shouldStream(record))
++            return;
+         let buffer = this.buffers.get(sessionId);
+         if (buffer === undefined) {
+             buffer = new OutboundBuffer(record, this.bot, this.config.textChunkLimit, this.logger, this.shouldStream(record));
+@@ -207,14 +254,36 @@
      }
      /** 统一发送：切分 + 逐 chunk 发送 + 错误记录 */
      async send(record, text, tag) {
