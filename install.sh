@@ -9,7 +9,7 @@
 # 它做五件事：
 #   1. 定位 profile 里的插件目录，核对版本号
 #   2. 备份将被改动的上游文件到 .install-backup/<时间戳>/
-#   3. 把 plugin-ext/ 下 3 个自写模块铺进 dist/local/
+#   3. 把 plugin-ext/ 下 3 个自写模块铺进 lib/local/
 #   4. 给上游 5 个文件打补丁
 #   5. profile 还没有 cordis.patch.yml 时，用示例生成一份（绝不覆盖已有配置）
 #
@@ -18,9 +18,9 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PKG_NAME="@tencent-connect/dsh-qqbot"
-WANT_VERSION="0.5.2"
+WANT_VERSION="0.5.5"
 DSH_HOME="${DSH_HOME:-$HOME/.dsh}"
-PATCH_FILE="$HERE/patches/dsh-qqbot-${WANT_VERSION}-dist.patch"
+PATCH_FILE="$HERE/patches/dsh-qqbot-${WANT_VERSION}-lib.patch"
 TOUCHED=(config.js gateway/middleware-setup.js index.js transport/inbound.js transport/outbound.js)
 
 ASSUME_YES=0
@@ -55,7 +55,7 @@ if [ -z "$PROFILE" ]; then
 fi
 
 PKG_DIR="$DSH_HOME/profiles/$PROFILE/node_modules/$PKG_NAME"
-[ -d "$PKG_DIR/dist" ] || die "找不到插件目录：$PKG_DIR"
+[ -d "$PKG_DIR/lib" ] || die "找不到插件目录：$PKG_DIR"
 [ -f "$PATCH_FILE" ] || die "找不到补丁：$PATCH_FILE"
 
 # ── 2. 核对版本 ─────────────────────────────────────────────────
@@ -75,9 +75,9 @@ BAK="$HERE/.install-backup/$(date +%Y%m%d-%H%M%S)"
 if [ "$DRY_RUN" != 1 ]; then
     mkdir -p "$BAK"
     for f in "${TOUCHED[@]}"; do
-        if [ -f "$PKG_DIR/dist/$f" ]; then
+        if [ -f "$PKG_DIR/lib/$f" ]; then
             mkdir -p "$BAK/$(dirname "$f")"
-            cp -a "$PKG_DIR/dist/$f" "$BAK/$f"
+            cp -a "$PKG_DIR/lib/$f" "$BAK/$f"
         fi
     done
     echo "已备份 ${#TOUCHED[@]} 个文件到 $BAK"
@@ -85,9 +85,9 @@ fi
 
 # ── 4. 铺自写模块 ───────────────────────────────────────────────
 if [ "$DRY_RUN" != 1 ]; then
-    mkdir -p "$PKG_DIR/dist/local"
-    cp -a "$HERE/plugin-ext/"*.js "$PKG_DIR/dist/local/"
-    echo "已铺入 $(ls "$HERE/plugin-ext/"*.js | wc -l) 个自写模块到 dist/local/"
+    mkdir -p "$PKG_DIR/lib/local"
+    cp -a "$HERE/plugin-ext/"*.js "$PKG_DIR/lib/local/"
+    echo "已铺入 $(ls "$HERE/plugin-ext/"*.js | wc -l) 个自写模块到 lib/local/"
 fi
 
 # ── 5. 打补丁 ───────────────────────────────────────────────────
