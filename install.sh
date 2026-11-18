@@ -10,7 +10,7 @@
 #   1. 定位 profile 里的插件目录，核对版本号
 #   2. 备份将被改动的上游文件到 .install-backup/<时间戳>/
 #   3. 把 plugin-ext/ 下 3 个自写模块铺进 lib/local/
-#   4. 给上游 5 个文件打补丁
+#   4. 给上游 6 个文件打补丁（主补丁 + 识图推理强度补丁）
 #   5. profile 还没有 cordis.patch.yml 时，用示例生成一份（绝不覆盖已有配置）
 #
 # 它**不会**重启你的 bot。重启请自己来：dsh --profile <profile>
@@ -21,7 +21,8 @@ PKG_NAME="@tencent-connect/dsh-qqbot"
 WANT_VERSION="0.5.5"
 DSH_HOME="${DSH_HOME:-$HOME/.dsh}"
 PATCH_FILE="$HERE/patches/dsh-qqbot-${WANT_VERSION}-lib.patch"
-TOUCHED=(config.js gateway/middleware-setup.js index.js transport/inbound.js transport/outbound.js)
+PATCH_FILE2="$HERE/patches/dsh-qqbot-${WANT_VERSION}-vision-effort.patch"
+TOUCHED=(config.js gateway/middleware-setup.js index.js transport/inbound.js transport/outbound.js media/vision-tool.js)
 
 ASSUME_YES=0
 DRY_RUN=0
@@ -116,6 +117,26 @@ else
 已做的备份在：$BAK
 EOF
     exit 1
+fi
+
+# ── 5b. 识图推理强度补丁（config.js + media/vision-tool.js） ──
+[ -f "$PATCH_FILE2" ] || die "找不到补丁：$PATCH_FILE2"
+if git apply --check -p1 "$PATCH_FILE2" 2>/dev/null; then
+    if [ "$DRY_RUN" = 1 ]; then
+        echo "识图补丁可以干净应用（dry-run）"
+        exit 0
+    fi
+    git apply -p1 "$PATCH_FILE2"
+    echo "识图补丁已应用（git apply）"
+elif patch -p1 --dry-run --forward <"$PATCH_FILE2" >/dev/null 2>&1; then
+    if [ "$DRY_RUN" = 1 ]; then
+        echo "识图补丁可以应用（patch，带模糊匹配；dry-run）"
+        exit 0
+    fi
+    patch -p1 --forward <"$PATCH_FILE2"
+    echo "识图补丁已应用（patch）"
+else
+    echo "注意：识图补丁打不上（可能已打过或上游改过 media/vision-tool.js），主补丁不受影响" >&2
 fi
 
 # ── 6. 配置文件 ─────────────────────────────────────────────────
