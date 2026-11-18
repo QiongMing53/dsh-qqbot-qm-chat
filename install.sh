@@ -63,7 +63,7 @@ HAVE_VERSION="$(python3 -c "import json,sys;print(json.load(open('$PKG_DIR/packa
 echo "插件目录：$PKG_DIR"
 echo "插件版本：$HAVE_VERSION（补丁按 $WANT_VERSION 生成）"
 if [ "$HAVE_VERSION" != "$WANT_VERSION" ]; then
-    echo "⚠️  版本不一致：上游若改写过同样这几个文件，补丁可能打不上；即使打上了也请自己测一遍。"
+    echo "注意：版本不一致：上游若改写过同样这几个文件，补丁可能打不上；即使打上了也请自己测一遍。"
     if [ "$ASSUME_YES" != 1 ] && [ "$DRY_RUN" != 1 ]; then
         read -r -p "仍然继续？[y/N] " ans
         [ "$ans" = "y" ] || [ "$ans" = "Y" ] || exit 1
@@ -130,7 +130,7 @@ else
     cp -a "$HERE/config/cordis.patch.yml.example" "$CFG"
     echo
     echo "已生成配置模板：$CFG"
-    echo "  ⚠️ 请先改里面的 cwd，并填好 QQ 凭据（建议用 __FROM_ENV__ 走环境变量）"
+    echo "  注意：请先改里面的 cwd，并填好 QQ 凭据（建议用 __FROM_ENV__ 走环境变量）"
 fi
 
 echo
