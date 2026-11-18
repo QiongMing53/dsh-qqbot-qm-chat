@@ -1,10 +1,10 @@
---- a/lib/config.js	2026-11-18 11:56:16.462649694 +0800
-+++ b/lib/config.js	2026-11-18 11:56:16.446649567 +0800
+--- a/lib/config.js	2026-11-18 12:31:06.099914516 +0800
++++ b/lib/config.js	2026-11-18 12:31:06.083914393 +0800
 @@ -59,6 +59,7 @@
          defaultPrompt: Schema.string().default('Describe this image in detail.').description('默认描述 prompt'),
          maxBytes: Schema.number().default(10 * 1024 * 1024).description('图片字节上限'),
          maxTokens: Schema.number().default(1024).description('输出 token 上限'),
-+        reasoningEffort: Schema.string().default('low').description('识图调用的推理强度（off/low/high/max）；不设则用模型默认，推理模型会把输出预算全花在思考上、正文为空'),
++        reasoningEffort: Schema.string().default('off').description('识图调用的推理强度（off/low/high/max）；不设则用模型默认，推理模型会把输出预算全花在思考上、正文为空'),
          timeoutMs: Schema.number().default(120000).description('视觉调用超时(ms)'),
      }).default({
          enabled: false,
@@ -12,12 +12,12 @@
          defaultPrompt: 'Describe this image in detail.',
          maxBytes: 10 * 1024 * 1024,
          maxTokens: 1024,
-+        reasoningEffort: 'low',
++        reasoningEffort: 'off',
          timeoutMs: 120000,
      }).description('视觉理解配置'),
      sendFile: Schema.object({
---- a/lib/media/vision-tool.js	2026-11-18 11:56:16.448649583 +0800
-+++ b/lib/media/vision-tool.js	2026-11-18 11:56:16.447649575 +0800
+--- a/lib/media/vision-tool.js	2026-11-18 12:31:06.085914408 +0800
++++ b/lib/media/vision-tool.js	2026-11-18 12:31:06.084914401 +0800
 @@ -92,6 +92,7 @@
          model: vision.model,
          messages: [message],
