@@ -141,13 +141,22 @@ fi
 
 # ── 6. 配置文件 ─────────────────────────────────────────────────
 CFG="$DSH_HOME/profiles/$PROFILE/cordis.patch.yml"
-if [ -f "$CFG" ]; then
+# `dsh plugin --profile` 新建 profile 时会先写一份「只有注释」的 cordis.patch.yml，
+# 所以「文件存在」不等于「有配置」：只有注释/空行的一律当成没有，照旧生成模板。
+has_real_config() {
+    [ -f "$1" ] || return 1
+    local body
+    body="$(grep -vE '^[[:space:]]*(#|$)' "$1" | tr -d '[:space:]')"
+    [ -n "$body" ] && [ "$body" != "[]" ] && [ "$body" != "{}" ]
+}
+if has_real_config "$CFG"; then
     echo
     echo "已存在配置：$CFG（没有动它）"
     echo "  要启用新功能，请手动确认这几项：groupSampleRate / groupKeywordBypass /"
     echo "  bubbleSplit / bubbleMax / streaming: false / historyLimit"
     echo "  完整的字段说明见 config/cordis.patch.yml.example 与 docs/tuning.md"
 else
+    [ -f "$CFG" ] && cp -a "$CFG" "$CFG.comment-only.bak"
     cp -a "$HERE/config/cordis.patch.yml.example" "$CFG"
     echo
     echo "已生成配置模板：$CFG"

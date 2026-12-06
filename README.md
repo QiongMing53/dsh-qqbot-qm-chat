@@ -122,7 +122,7 @@ QQ 消息
 
 | 要求 | 说明 |
 |---|---|
-| dsh | `0.2.0-rc.2` 实测可用（`npm i -g @deepseek-ai/dsh`） |
+| dsh | `0.2.2-rc.1` 实测可用（`npm i -g @deepseek-ai/dsh`） |
 | `@tencent-connect/dsh-qqbot` | **必须 0.5.5**（补丁按这个版本生成） |
 | 一个能用的模型 provider | 示例配置用 `@mars-sea/dsh-commandcode-provider`，换成你自己的也行 |
 | 一个 QQ 机器人 | 在 [QQ 开放平台](https://q.qq.com/) 建，拿到 appId / appSecret |
@@ -132,19 +132,22 @@ QQ 消息
 ### 1. 建 profile 并装插件
 
 ```bash
-mkdir -p ~/.dsh/profiles/qqbot2
-cd ~/.dsh/profiles/qqbot2
-npm i @tencent-connect/dsh-qqbot@0.5.5 @mars-sea/dsh-commandcode-provider
+dsh plugin --profile qqbot2 add \
+  @tencent-connect/dsh-qqbot@0.5.5 \
+  @mars-sea/dsh-commandcode-provider@0.17.7
 ```
 
-profile 的 `package.json` 里需要把插件写进 bundles：
+`dsh plugin --profile` 第一次用会自动初始化 profile（`$DSH_HOME/profiles/qqbot2/` 下建好
+`package.json`、`pnpm-workspace.yaml`、`cordis.patch.yml`），用 pnpm 装包，并把包自动写进
+`dsh.profile.bundles`。装完大概长这样，一般不用手改：
 
 ```json
 {
+  "name": "dsh-profile-qqbot2",
   "private": true,
   "dependencies": {
     "@tencent-connect/dsh-qqbot": "0.5.5",
-    "@mars-sea/dsh-commandcode-provider": "0.14.2"
+    "@mars-sea/dsh-commandcode-provider": "0.17.7"
   },
   "dsh": {
     "profile": {
@@ -158,6 +161,9 @@ profile 的 `package.json` 里需要把插件写进 bundles：
 }
 ```
 
+**不要**在这个目录里手敲 `npm i`：dsh 用 pnpm 管 profile 依赖，多出来的
+`package-lock.json` 会和 `pnpm-lock.yaml` 打架。
+
 ### 2. 打补丁
 
 ```bash
@@ -167,7 +173,7 @@ cd dsh-qqbot-qm-chat
 ```
 
 脚本会：核对版本 → 备份将被改动的文件 → 铺入 3 个自写模块 → 打补丁 →
-（profile 还没有配置时）生成一份配置模板。
+（profile 还没有真实配置时）生成一份配置模板。
 它**不会**重启 bot，也**不会**覆盖你已有的配置。
 
 想撤销：`./uninstall.sh qqbot2`（从备份还原，实测能还原到与上游一字不差）。
