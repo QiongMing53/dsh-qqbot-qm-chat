@@ -1,3 +1,4 @@
+// [LOCAL PATCH 2026-10-19] 本文件是本地补丁（上游插件没有这个文件）；「风格参考」注入。
 // 「风格参考」注入：语义检索 AnimeThesaurus 的 15401 条 key，
 // 命中 key 对应的台词作为 few-shot 语感样本，拼在 user 消息末尾。
 // 目标文件位置：<插件包>/dist/local/thesaurus-hint.js
@@ -68,7 +69,8 @@ export async function withThesaurusHint(body, rawText, logger) {
         if (!blocks.length)
             return body;
         logger?.info?.(`[thesaurus] 注入风格参考 ${count} 条 / ${blocks.length} 个 key（池 ${data.pool}，最高 ${data.hits[0].score}，${data.ms}ms）`);
-        // 块内不带任何使用说明：「怎么用」由 persona 负责，注入块只留标记 + 分组内容。
+        // [LOCAL PATCH 2026-10-19] 提示语整段去掉（用户要求）：怎么用改由 persona 承担，
+        // 注入块只留标记 + 分组内容，少一段啰嗦。
         return `${body}\n\n[风格参考 begins]\n${blocks.join('\n')}\n[风格参考 ends]`;
     }
     catch (err) {

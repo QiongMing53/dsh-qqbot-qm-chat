@@ -1,3 +1,4 @@
+// [LOCAL PATCH 2026-10-19] 本文件是本地补丁（上游插件没有这个文件）；随本 profile 启停本地 embedding 服务。
 // 本地 embedding 服务的随动启停：profile 启动时拉起，profile 退出时 kill。
 // 目标文件位置：<插件包>/dist/local/embed-launcher.js
 //
@@ -9,7 +10,8 @@
 //   3. 只 kill 自己拉起来的那个进程；如果服务是别人（手动 ./start.sh）拉起的，就不要动它。
 //
 // 环境变量：
-//   EMBED_ROOT=~/embed      服务目录（内含 venv/、embed_server.py）
+//   EMBED_ROOT=~/embed      服务目录（内含 venv/、embed_server.py）；不设则用默认 ~/embed
+//                          不设时默认 ~/embed；本机实际位置由 ~/.dsh/.env 的 EMBED_ROOT 指定
 //   EMBED_PORT=8799         服务端口
 //   EMBED_LAUNCHER=off      关闭自动拉起（想手动控制时用）
 import { spawn } from 'node:child_process';

@@ -76,7 +76,7 @@
      // 已绑定：注册常驻路由（状态回显 + 手动编辑/更换凭据 + 配置编辑）
      registerBoundCredentialRoutes(ctx, logger, appId, { ...config });
      const resolvedConfig = { ...config, appId, appSecret };
-+    // [LOCAL PATCH 2026-10-19] 随本 profile 启停本地 embedding 服务（~/chat-qqbot/embed，只监听回环）。
++    // [LOCAL PATCH 2026-10-19] 随本 profile 启停本地 embedding 服务（默认 ./embed，只监听回环）。
 +    // fail-open：加载/启动失败只记一条 warning，绝不阻断网关启动。
 +    try {
 +        const { startEmbedService } = await import('./local/embed-launcher.js');
@@ -136,7 +136,7 @@
  /**
 + * [LOCAL PATCH 2026-10-19] 去掉文本里的 openid 痕迹。
 + * 起因：群聊标签与群历史行原本是 `[昵称 (32位openid)]`，QQ 的消息正文里还可能带 `<@32位openid>` 提令牌。
-+ * 聊天 bot 不需要身份识别（跑团 bot 才需要，见 ~/rpg-qqbot/BOT-CHANGELOG.md 第 7 条），所以三处一起清掉。
++ * 聊天 bot 不需要身份识别（跑团 bot 才需要，见跑团 bot 的 BOT-CHANGELOG.md 第 7 条），所以三处一起清掉。
 + * 只删 id，不动别人的昵称与正文其余内容。
 + */
 +function stripOpenIds(text) {

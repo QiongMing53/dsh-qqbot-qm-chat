@@ -216,6 +216,7 @@ dsh --profile qqbot2
 | `bubbleDelayMs` / `bubblePerCharMs` | `250` / `70` | 分条之间的延迟 |
 | `historyLimit` | `10` | 每次附带多少条群历史 |
 | `vision.enabled` | `true` | 识图 |
+| `vision.reasoningEffort` | `low` | 识图推理强度。**不要设 `off`**：走 `/provider/v1/messages` 时该接口只接受 `low/medium/high/xhigh/max`，`off` 会被 400 拒绝 |
 
 检索服务的环境变量：
 

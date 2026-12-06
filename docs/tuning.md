@@ -110,7 +110,7 @@ curl -s -X POST http://127.0.0.1:8799/search \
   -d '{"text":"今天好累啊","k":3,"min":0.65,"per_key":3}'
 
 # 4. 服务没起就手动起（日志在 embed/logs/embed.log）
-cd ~/embed && ./start.sh
+cd <项目目录>/embed && ./start.sh
 ```
 
 常见原因：索引没建（`build_index.py` 没跑）、跑完没重启服务（索引只在启动时加载）、
@@ -167,7 +167,7 @@ cd ~/embed && ./start.sh
 
 ```bash
 # 阈值定得对不对：跑一批仿真群消息，看最大相似度分布
-cd ~/embed && ./venv/bin/python retrieve.py --bench
+cd <项目目录>/embed && ./venv/bin/python retrieve.py --bench
 
 # 服务自检：正例/负例相似度、延迟、内存
 ./venv/bin/python test_embed.py
